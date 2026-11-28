@@ -677,6 +677,24 @@ function left(at){return Math.max(0,Math.ceil((at-Date.now())/1000));}
 function handoff(){
   if(S.user&&S.user.id!=null) ls.set(PK,JSON.stringify({id:S.user.id,Name:S.user.name,balance:S.user.balance}));
 }
+
+var giftBusy=false;
+function checkGiftNotice(){
+ if(giftBusy||!S.token||!S.user||S.user.id==null)return;
+ giftBusy=true; var token=S.token;
+ rpc('stefbet_gift_notice',{p_token:token,p_ack:null}).then(function(g){
+ if(S.token!==token||!g.ok||!g.id){giftBusy=false;return;}
+ var d=document.createElement('dialog');d.style.cssText='background:#181329;color:#fff;border:2px solid #d5ad50;border-radius:20px;padding:28px;max-width:min(420px,85vw);text-align:center;box-shadow:0 0 60px #000;';
+ var h=document.createElement('h2');h.style.color='#f5ce68';h.textContent='🎁 Поздравления, '+S.user.name+'!';d.append(h);
+ var a=document.createElement('h1');a.style.color='#f5ce68';a.textContent='+'+Number(g.amount).toFixed(2)+' виртуални кредита';d.append(a);
+ var m=document.createElement('p');m.textContent=g.message;d.append(m);
+ var b=document.createElement('button');b.textContent='Разбрах';b.style.cssText='padding:12px 30px;background:#d5ad50;color:#171322;border:0;border-radius:10px;font-weight:bold';d.append(b);
+ d.addEventListener('cancel',function(e){e.preventDefault();});
+ b.onclick=function(){b.disabled=true;rpc('stefbet_gift_notice',{p_token:token,p_ack:g.id}).then(function(r){if(r.ok){d.close();d.remove();giftBusy=false;checkGiftNotice();}else{b.disabled=false; m.textContent='Неуспешно потвърждение. Опитайте отново.';}});};
+ document.body.append(d);d.showModal();
+ }).catch(function(){giftBusy=false;});
+}
+
 function setProfile(p){
   S.user={id:p.id==null?null:p.id,name:String(p.name==null?'':p.name),balance:Number(p.balance)||0};
   S.bonus=Number(p.bonus_balance)||0;
@@ -684,7 +702,7 @@ function setProfile(p){
   S.rouletteAt=Date.now()+(Number(p.roulette_seconds_left)||0)*1000;
   S.hist=Array.isArray(p.history)?p.history:[];
   S.limited=false;
-  handoff();render();startTimer();
+  handoff();render();startTimer();checkGiftNotice();
 }
 function setLimited(m){
   S.user={id:null,name:String(m.name==null?'':m.name),balance:Number(m.balance)||0};
