@@ -206,11 +206,12 @@ const Wallet=(()=>{
  const URL='https://xjcvntplrbjsaozkduqd.supabase.co/rest/v1/', KEY='sb_publishable_EmZ_3ANedid8beyhVypb9Q_cGj5RMnq';
  const current=()=>{try{return JSON.parse(localStorage.getItem('player')||'null')}catch(e){return null}};
  const player=current();
+ let limits={soft:80,hard:87};
  function path(){if(!player?.id||String(current()?.id)!==String(player.id))throw new Error('Влезте в профила си от лобито.');return 'players?id=eq.'+encodeURIComponent(player.id)}
  async function api(p,o={}){const r=await fetch(URL+p,{...o,cache:'no-store',headers:{apikey:KEY,'Content-Type':'application/json',...o.headers}});if(!r.ok)throw new Error('Supabase '+r.status);return r.json()}
- async function read(){const rows=await api(path()+'&select=id,balance');if(rows.length!==1||rows[0].balance==null)throw new Error('Балансът не е достъпен.');const n=Number(rows[0].balance);if(!Number.isFinite(n)||n<0)throw new Error('Невалиден баланс');return n}
+ async function read(){const rows=await api(path()+'&select=id,balance,soft_limit,hard_limit');if(rows.length!==1||rows[0].balance==null)throw new Error('Балансът не е достъпен.');const n=Number(rows[0].balance);if(!Number.isFinite(n)||n<0)throw new Error('Невалиден баланс');const soft=Number(rows[0].soft_limit),hard=Number(rows[0].hard_limit);if(rows[0].soft_limit==null||rows[0].hard_limit==null||!Number.isFinite(soft)||!Number.isFinite(hard)||soft<0||hard<=soft)throw new Error('Невалидни тестови прагове');limits={soft,hard};return n}
  function cache(n){const p=current();if(p&&String(p.id)===String(player.id))localStorage.setItem('player',JSON.stringify({...p,balance:n}));return n}
- return {async getBalance(){return cache(await read())},async applyDelta(d){if(!Number.isFinite(d))throw new Error('Невалидна сума');for(let i=0;i<3;i++){const old=await read(),balance=Math.round((old+d)*100)/100;if(balance<0)throw new Error('Недостатъчен баланс');const rows=await api(path()+'&balance=eq.'+encodeURIComponent(old)+'&select=id,balance',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({balance})});if(rows.length===1)return cache(Number(rows[0].balance));}throw new Error('Балансът е променен. Опитайте отново.')}};
+ return {getLimits(){return {...limits}},async getBalance(){return cache(await read())},async applyDelta(d){if(!Number.isFinite(d))throw new Error('Невалидна сума');for(let i=0;i<3;i++){const old=await read();if(d<0&&old>=limits.hard){const e=new Error('Достигнат е тестовият праг.');e.code='TEST_LIMIT';throw e;}const balance=Math.round((old+d)*100)/100;if(balance<0)throw new Error('Недостатъчен баланс');const rows=await api(path()+'&balance=eq.'+encodeURIComponent(old)+(d<0?'&hard_limit=eq.'+encodeURIComponent(limits.hard):'')+'&select=id,balance',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({balance})});if(rows.length===1)return cache(Number(rows[0].balance));}throw new Error('Балансът е променен. Опитайте отново.')}};
 })();
 
 const $=id=>document.getElementById(id);
@@ -394,7 +395,7 @@ function drawFx(now){const dt=Math.min(.05,(now-lastT)/1000);lastT=now;const x=f
 function tween(from,to,dur,fn){return new Promise(res=>{const t0=performance.now();(function f(){const p=dur<=0?1:Math.min(1,(performance.now()-t0)/dur);fn(from+(to-from)*p,p);p<1?requestAnimationFrame(f):res();})();});}
 async function banner(title,amt,dur){const b=$('banner');$('bnT').textContent=title;$('bnA').textContent=amt==null?'':'0.00';b.classList.add('show');if(amt!=null)tween(0,amt,Math.min(dur*.75,2400),v=>$('bnA').textContent=fmt(v));await sleep(dur);b.classList.remove('show');}
 function stageXY(el){const a=el.getBoundingClientRect(),s=$('stage').getBoundingClientRect();return[(a.left+a.width/2-s.left)/SC,(a.top+a.height/2-s.top)/SC];}
-function setBalance(v){S.balance=v;$('vBal').textContent=fmt(v);}
+function setBalance(v){S.balance=v;$('vBal').textContent=fmt(v);const {soft,hard}=Wallet.getLimits();$('notice').textContent='Само виртуални кредити. Без реални плащания. Предупреждение: '+fmt(soft)+'; стоп: '+fmt(hard)+'. '+(v>=hard?'Достигнат праг.':v>=soft?'Наближавате прага.':'Печалбите се запазват.');$('notice').style.color=v>=soft?'#ffe9a0':'#cfd8ee';if(v>=hard)setAuto(0);}
 function updateBet(){$('vBet').textContent=fmt(S.bet);document.querySelectorAll('.bet').forEach(b=>b.classList.toggle('on',+b.dataset.v===S.bet));
  refreshJP();try{localStorage.setItem('sgk_bet',S.bet);}catch(e){}}
 function lockUI(b){S.busy=b;$('spinBtn').classList.toggle('busy',b);document.querySelectorAll('.bet').forEach(x=>x.disabled=b);}
@@ -414,7 +415,7 @@ function startSpin(res){return Promise.all(reels.map((r,i)=>new Promise(done=>{c
 function resetReelsRandom(){reels.forEach(r=>{r.strip=[randItem(),randItem(),randItem(),randItem()];r.pos=0;r.D=0;r.state='idle';r.expand=false;r.expandedAt=0;});}
 async function doSpin(){if(S.busy)return;
  $('autoMenu').classList.remove('on');lockUI(true);let ok=true;
- try{S.win=null;S.mode='base';$('vWin').textContent='0.00';curStep='въртене';setBalance(await Wallet.applyDelta(-S.bet));growJP(S.bet);
+ try{setBalance(await Wallet.getBalance());if(S.balance>=Wallet.getLimits().hard){setAuto(0);toast('Достигнат тестов праг. Печалбите са запазени.');return;}S.win=null;S.mode='base';$('vWin').textContent='0.00';curStep='въртене';setBalance(await Wallet.applyDelta(-S.bet));growJP(S.bet);
   const res=rollGrid();res.expand=res.grid.map((col,c)=>countBells(res.bells)<5&&col.includes(0)&&!res.bells[c].some(Boolean));S.grid=res.grid;S.bells=res.bells;Snd.spinStart();S.sweep=0;await startSpin(res);Snd.spinStop();
   const nb=countBells(res.bells);
   if(nb>=5){curStep='бонус Hold & Win';await runBonus(res);}
@@ -422,9 +423,10 @@ async function doSpin(){if(S.busy)return;
    if(win>0){S.win={lines:e.lines,set:new Set(e.lines.flatMap(l=>l.cells.map(p=>p[0]+','+p[1]))),t0:performance.now()};S.sweep=performance.now();const m=win/S.bet;Snd.win(m<2?1:m<15?2:3);
     S.lastWin=win;setBalance(await Wallet.applyDelta(win));await countWin(win,S.bet);
     if(m>=15){burst(L.W/2,L.H/2,m>=50?160:80,true);await banner(m>=50?'MEGA WIN':'BIG WIN',win,2200*tf());}else await sleep(500*tf());}}
- }catch(err){ok=false;if(String(err.message).includes('Недостатъчен'))toast(err.message);else {setAuto(0);toast('Грешка при запис на баланса. Презаредете играта.');showError('Грешка при баланса',String(err.message),'Проверете връзката с Supabase.',[{t:'Презареди',f:()=>location.reload()},{t:'HOME',f:()=>location.href='index.html'}]);}}
+ }catch(err){ok=false;if(err.code==='TEST_LIMIT'){setAuto(0);setBalance(await Wallet.getBalance());toast(err.message);}else if(String(err.message).includes('Недостатъчен'))toast(err.message);else {setAuto(0);toast('Грешка при запис на баланса. Презаредете играта.');showError('Грешка при баланса',String(err.message),'Проверете връзката с Supabase.',[{t:'Презареди',f:()=>location.reload()},{t:'HOME',f:()=>location.href='index.html'}]);}}
  finally{lockUI(false);}
- if(ok&&S.auto>0){setAuto(S.auto-1);if(S.balance<S.bet){setAuto(0);toast('Недостатъчен баланс. Автоматичната игра е спряна.');}else setTimeout(()=>{if(S.auto>=0&&!S.busy&&autoWanted)doSpin();},450*tf());}}
+ if(ok&&S.balance>=Wallet.getLimits().hard){setAuto(0);toast('Достигнат тестов праг. Печалбите са запазени.');return;}
+ if(ok&&S.auto>0){setAuto(S.auto-1);if(S.balance<S.bet){setAuto(0);toast('Недостатъчен баланс. Автоматичната игра е спряна.');}else setTimeout(()=>{if(S.auto>0&&!S.busy&&autoWanted)doSpin();},450*tf());}}
 let autoWanted=true;
 
 async function runBonus(res){const bet=S.bet,t=tf();Snd.bonus();Snd.musicLevel(.7);S.sweep=performance.now();
@@ -470,7 +472,7 @@ function buildInfo(){const bet=S.bet,lb=bet/20;let h='<div class="hd"><h1>INFORM
  h+='</div><h3>BELLS &amp; HOLD &amp; WIN</h3><p>Bells do not pay on lines and are not replaced by WILD. Gold bells show a cash value (multiplier x total bet), purple bells show a jackpot. Jackpot meters grow with virtual bets in this session and reset after a collected jackpot. Base values scale with bet; the displayed jackpot is subject to the maximum win cap. <b>5 or more bells</b> anywhere trigger HOLD &amp; WIN: bells lock in place, you get 3 respins, every new bell resets the respins to 3. The feature ends at 0 respins or when all 20 positions are filled (GRAND). All bell values are then collected and paid.</p>';
  h+='<div class="row2">'+GOLD.map(g=>'<span class="chip">'+g[0]+'x = '+fmt(g[0]*bet)+'</span>').join('')+'</div><div class="row2" style="margin-top:8px">'+Object.keys(JP).map(k=>'<span class="chip" style="color:#e7cbff">'+k+' '+JP[k]+'x = '+fmt(jpAmount(k,bet))+' EUR</span>').join('')+'</div>';
  h+='<h3>RULES</h3><p>Maximum win per spin: 5000x bet ('+fmt(5000*bet)+' EUR). Controls: SPIN button or Space bar; AUTO SPIN (10, 25, 50, 100); TURBO shortens spins. Autoplay waits during the bonus and continues afterwards.</p>';
- h+='<h3>VIRTUAL CREDITS</h3><p>Shared virtual balance: <b>'+fmt(S.balance)+' EUR</b>. No real payments or withdrawals.</p>';
+ h+='<h3>VIRTUAL CREDITS</h3><p>Shared virtual balance: <b>'+fmt(S.balance)+' EUR</b>. No real payments or withdrawals. Test warning: '+fmt(Wallet.getLimits().soft)+'; stop threshold: '+fmt(Wallet.getLimits().hard)+'. Full winnings are retained; the threshold does not change odds.</p>';
  h+='<h3>PAYLINES</h3><div class="lines">'+LINES.map((l,i)=>'<div><canvas width="100" height="80" data-l="'+i+'"></canvas>'+(i+1)+'</div>').join('')+'</div>';
  $('infoBox').innerHTML=h;$('infoClose').onclick=()=>$('info').classList.remove('on');
  $('infoBox').querySelectorAll('canvas').forEach(c=>{const x=c.getContext('2d'),l=LINES[+c.dataset.l];x.strokeStyle='rgba(255,255,255,.18)';for(let a=0;a<5;a++)for(let b=0;b<4;b++)x.strokeRect(6+a*18,8+b*16,16,14);
