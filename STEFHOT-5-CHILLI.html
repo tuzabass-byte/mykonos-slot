@@ -150,7 +150,7 @@ body{background-size:cover;background-position:center}
  <button class="round red" id="btnSpin" aria-label="Spin"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"><path d="M20 50a30 30 0 0 1 52-20"/><path d="M80 50a30 30 0 0 1-52 20"/><path d="M76 12v22H54" fill="#fff" stroke-linejoin="round"/><path d="M24 88V66h22" fill="#fff" stroke-linejoin="round"/></svg></button>
  <button id="btnBuy" aria-label="Buy wild">BUY WILD</button>
  <div id="autoBadge"></div>
- <div id="note">Play credits · No cash value</div>
+ <div id="note">Play credits · No cash value · Test limits apply</div>
  <div id="rsBanner"><div id="rsTitle">FREE RESPIN</div></div>
  <div id="seqBox"></div>
  <div id="banner"><div id="bTitle">BIG WIN</div><div id="bAmt">€0.00</div></div>
@@ -234,11 +234,11 @@ const BG={noBal:'Недостатъчен баланс за този залог.
  store:'Локалното хранилище не е достъпно. Балансът няма да се запази след презареждане.',
  audio:'Звукът не може да бъде създаден (Web Audio). Играта продължава без звук.'};
 /* ---------- balance module ---------- */
-const Balance=(()=>{let mem=0,id=null;const base='https://xjcvntplrbjsaozkduqd.supabase.co/rest/v1/players',key='sb_publishable_EmZ_3ANedid8beyhVypb9Q_cGj5RMnq';
+const Balance=(()=>{let mem=0,id=null,soft=null,hard=null;const base='https://xjcvntplrbjsaozkduqd.supabase.co/rest/v1/players',key='sb_publishable_EmZ_3ANedid8beyhVypb9Q_cGj5RMnq';
 async function api(q,opt={}){const r=await fetch(base+q,{...opt,cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',...(opt.headers||{})}});if(!r.ok)throw Error('Supabase '+r.status);return r.json();}
-async function load(){const p=JSON.parse(localStorage.getItem('player')||'null');if(!p||!p.id)throw Error('Влез първо през лобито');id=p.id;const rows=await api('?select=id,balance&id=eq.'+encodeURIComponent(id));if(rows.length!==1||rows[0].balance===null||!Number.isFinite(Number(rows[0].balance)))throw Error('Балансът не е достъпен');mem=Math.round(Number(rows[0].balance)*100);}
+async function load(){const p=JSON.parse(localStorage.getItem('player')||'null');if(!p||!p.id)throw Error('Влез първо през лобито');id=p.id;const rows=await api('?select=id,balance,soft_limit,hard_limit&id=eq.'+encodeURIComponent(id));if(rows.length!==1||rows[0].balance===null||!Number.isFinite(Number(rows[0].balance)))throw Error('Балансът не е достъпен');mem=Math.round(Number(rows[0].balance)*100);soft=rows[0].soft_limit==null?null:Number(rows[0].soft_limit);hard=rows[0].hard_limit==null?null:Number(rows[0].hard_limit);}
 async function applyDelta(d){const old=mem,next=old+Math.round(d*100);if(next<0)throw Error('Недостатъчен баланс');if(next===old)return;const rows=await api('?id=eq.'+encodeURIComponent(id)+'&balance=eq.'+encodeURIComponent(old/100),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({balance:next/100})});if(rows.length!==1)throw Error('Балансът е променен. Презареди.');mem=next;const p=JSON.parse(localStorage.getItem('player')||'null');if(p&&String(p.id)===String(id))localStorage.setItem('player',JSON.stringify({...p,balance:mem/100}));}
-return {getBalance:()=>mem/100,applyDelta,load};})();
+return {getBalance:()=>mem/100,applyDelta,load,limits:()=>({soft,hard})};})();
 const Pref={get(k,d){try{const v=localStorage.getItem('stefhot5_'+k);return v===null?d:v;}catch(e){return d;}},set(k,v){try{localStorage.setItem('stefhot5_'+k,String(v));}catch(e){}}};
 /* ---------- RNG ---------- */
 const rbuf=new Uint32Array(256);let ri=256;
@@ -458,15 +458,15 @@ async function present(res,bet,refreshBalance=true){const lvl=winLevel(res.total
 async function expandWilds(cols,grid){$('glow').classList.remove('on');void $('glow').offsetWidth;$('glow').classList.add('on');Snd.wild();
  await Promise.all(cols.map((c,i)=>sleep(i*160).then(()=>{const r=reels[c];r.wild={t:0,row:Math.max(0,grid.raw[c].indexOf(9))};return tween(r.wild,'t',0,1,turbo?380:850);})));await sleep(turbo?120:450);}
 async function spin(buyN){if(busy)return false;const bet=BETS[betIdx],cost=buyN?buyPrice(buyN):bet;
- if(Balance.getBalance()+1e-9<cost){toast(BG.noBal);return false;}
+ 
  busy=true;phase='spin';S.skip=false;clearHL();$('banner').style.display='none';setBet();
- let sq,grid,res;try{await Balance.load();if(Balance.getBalance()<cost)throw Error('Недостатъчен баланс');if(buyN)sq=buySequence(buyN,rnd,bet);else{grid=spinGrid(rnd);res=evaluate(grid,bet);}await Balance.applyDelta((buyN?sq.total:res.total)-cost);}catch(e){busy=false;phase='idle';setBet();setBal();toast(e.message);return false;}setLast(0);$('btnSpin').classList.add('busy');
+ let sq,grid,res;try{await Balance.load();const {soft,hard}=Balance.limits();if(hard!==null&&Number.isFinite(hard)&&Balance.getBalance()>=hard)throw Error('Достигнат тестов праг. Печалбите са запазени.');if(soft!==null&&Number.isFinite(soft)&&Balance.getBalance()>=soft)toast('Достигнат предупредителен тестов праг.');if(Balance.getBalance()<cost)throw Error('Недостатъчен баланс');if(buyN)sq=buySequence(buyN,rnd,bet);else{grid=spinGrid(rnd);res=evaluate(grid,bet);}await Balance.applyDelta((buyN?sq.total:res.total)-cost);}catch(e){busy=false;phase='idle';setBet();setBal();toast(e.message);return false;}setLast(0);$('vBal').textContent=fmt(Balance.getBalance()-(buyN?sq.total:res.total));$('btnSpin').classList.add('busy');
  if(buyN)return runBuy(buyN,bet,sq);
  Snd.spinLoop(true);startSpin(grid);
  await Promise.all(reels.map(r=>new Promise(ok=>{r.onStop=()=>{Snd.reelStop(r.c);ok();};})));
  Snd.spinLoop(false);phase='present';$('btnSpin').classList.remove('busy');
  try{if(res.wilds.length)await expandWilds(res.wilds,grid);
-  if(res.total>0)await present(res,bet);}finally{busy=false;phase='idle';S.skip=false;setBet();}
+  if(res.total>0)await present(res,bet);}finally{setBal();busy=false;phase='idle';S.skip=false;setBet();}
  window.__last={grid,res};return true;}
 /* bought WILD sequence: initial spin + free respin(s) with locked WILD reels; one total win presentation */
 let seqOn=false;
