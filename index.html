@@ -314,6 +314,11 @@ header{gap:12px}
 </style>
 <style>
 .clubpanel{margin:22px 0;padding:22px;border:1px solid #b58a35;border-radius:20px;background:linear-gradient(145deg,#21142e,#100b1b);color:#fff;text-align:center}.clubpanel h3{color:#ffd36a;font-size:clamp(20px,3vw,30px);margin:0 0 12px}.clubgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.clubcard{padding:16px;border:1px solid #997331;border-radius:15px;background:#130d20}.clubcard h4{font-size:19px;margin:0 0 12px;color:var(--clubcolor)}.clublevels{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.clublevels div{background:#251a31;padding:8px 2px;border-radius:8px;font-size:12px;color:#e8c36a}.clublevels strong{display:block;font-size:15px;color:#fff;margin-top:5px}.clubpanel button{border:1px solid #d8ad46;border-radius:10px;padding:12px 16px;background:linear-gradient(#ffe398,#c58a16);color:#211400;font-weight:800;cursor:pointer;margin-top:12px}.clubpanel button:disabled{opacity:.5;cursor:default}.clubnote{font-size:12px;color:#c9bfd3;margin:12px 0 0}.missiondays{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:620px;margin:16px auto}.missiondays div{border:1px solid #a58039;border-radius:9px;padding:10px 2px;font-size:12px}.missiondays b{display:block;font-size:20px;margin-top:6px}.missiondays .done{background:#176b3b}.missionbar{height:10px;background:#392a46;border-radius:20px;max-width:620px;margin:10px auto;overflow:hidden}.missionbar span{display:block;height:100%;background:#e5b83e;width:0}.missionreward{font-size:32px;font-weight:900;color:#ffd36a}.clubgames{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}.clubgames a{color:#ffe398;border:1px solid #8c713a;padding:8px;border-radius:8px;font-size:13px}
+</style><style id="gift-center-style">
+.gift-center{position:fixed;inset:0;margin:auto;width:min(720px,94vw);max-height:92dvh;overflow:auto;text-align:center;color:#fff;padding:clamp(16px,4vw,38px);border:4px solid #f9ce65;border-radius:26px;background:radial-gradient(ellipse at 50% 60%,#65400e 0%,transparent 55%),linear-gradient(115deg,#650b19,#130b16 25%,#09070c 75%,#650b19);box-shadow:0 0 10px #fff0a8,0 0 45px #e9a51688,0 20px 80px #000;animation:dlgin .28s ease both}
+.gift-center::backdrop{background:#000b;backdrop-filter:blur(5px)}
+.gift-crown,.gift-brand,.gift-amount{font-weight:1000;color:#ffd45b;background:linear-gradient(#fff9c9,#ffd75e 40%,#a65b05 65%,#ffdb66);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 4px 2px #4a2400) drop-shadow(0 0 10px #ffbb3355)}
+.gift-crown{font-size:70px;line-height:1}.gift-brand{font-size:clamp(26px,6vw,48px)}.gift-ribbon{margin:14px 0;padding:10px;background:linear-gradient(#b71c22,#62050c);border:2px solid #e6b64b;border-radius:12px;color:#ffe7a1;font-weight:900;font-size:clamp(18px,4vw,30px)}.gift-center h2{font-size:clamp(20px,4vw,32px)}.gift-amount{font-size:clamp(60px,14vw,120px);line-height:1.1}.gift-label{font-weight:900;color:#ffe49a;font-size:20px}.gift-center p{margin:16px 0 8px;overflow-wrap:anywhere}.gift-center small{display:block;color:#e8d8b5}.gift-center button{margin:20px auto 0;width:min(100%,380px);padding:14px;border:2px solid #f5ce68;border-radius:999px;background:linear-gradient(#258d40,#075321);color:white;font:inherit;font-weight:900;font-size:22px;cursor:pointer;box-shadow:0 4px 12px #0009}.gift-center button:disabled{opacity:.6}
 </style></head>
 <body id="home">
 <div class="bg" id="bg"></div><div class="bg-ov"></div>
@@ -684,13 +689,18 @@ function checkGiftNotice(){
  giftBusy=true; var token=S.token;
  rpc('stefbet_gift_notice',{p_token:token,p_ack:null}).then(function(g){
  if(S.token!==token||!g.ok||!g.id){giftBusy=false;return;}
- var d=document.createElement('dialog');d.style.cssText='background:#181329;color:#fff;border:2px solid #d5ad50;border-radius:20px;padding:28px;max-width:min(420px,85vw);text-align:center;box-shadow:0 0 60px #000;';
- var h=document.createElement('h2');h.style.color='#f5ce68';h.textContent='🎁 Поздравления, '+S.user.name+'!';d.append(h);
- var a=document.createElement('h1');a.style.color='#f5ce68';a.textContent='+'+Number(g.amount).toFixed(2)+' виртуални кредита';d.append(a);
+ var d=document.createElement('dialog');d.className='gift-center';d.setAttribute('aria-label','Специален подарък');
+ var crown=document.createElement('div');crown.className='gift-crown';crown.textContent='♛';d.append(crown);
+ var brand=document.createElement('div');brand.className='gift-brand';brand.textContent='STEFBET CLUB';d.append(brand);
+ var ribbon=document.createElement('div');ribbon.className='gift-ribbon';ribbon.textContent='ЕКСКЛУЗИВЕН БОНУС';d.append(ribbon);
+ var h=document.createElement('h2');h.textContent='Поздравления, '+S.user.name+'!';d.append(h);
+ var a=document.createElement('div');a.className='gift-amount';a.textContent='+'+Number(g.amount).toLocaleString('bg-BG',{maximumFractionDigits:2});d.append(a);
+ var label=document.createElement('div');label.textContent='ИГРОВИ КРЕДИТА';label.className='gift-label';d.append(label);
  var m=document.createElement('p');m.textContent=g.message;d.append(m);
- var b=document.createElement('button');b.textContent='Разбрах';b.style.cssText='padding:12px 30px;background:#d5ad50;color:#171322;border:0;border-radius:10px;font-weight:bold';d.append(b);
+ var note=document.createElement('small');note.textContent='Само за игра, без парично изплащане.';d.append(note);
+ var b=document.createElement('button');b.textContent='ПРОДЪЛЖИ »';d.append(b);
  d.addEventListener('cancel',function(e){e.preventDefault();});
- b.onclick=function(){b.disabled=true;rpc('stefbet_gift_notice',{p_token:token,p_ack:g.id}).then(function(r){if(r.ok){d.close();d.remove();giftBusy=false;checkGiftNotice();}else{b.disabled=false; m.textContent='Неуспешно потвърждение. Опитайте отново.';}});};
+ b.onclick=function(){b.disabled=true;rpc('stefbet_gift_notice',{p_token:token,p_ack:g.id}).then(function(r){if(r.ok){d.close();d.remove();giftBusy=false;checkGiftNotice();}else{b.disabled=false;m.textContent='Неуспешно потвърждение. Опитайте отново.';}}).catch(function(){b.disabled=false;});};
  document.body.append(d);d.showModal();
  }).catch(function(){giftBusy=false;});
 }
