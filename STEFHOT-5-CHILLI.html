@@ -151,8 +151,6 @@ body{background-size:cover;background-position:center}
  <button id="btnBuy" aria-label="Buy wild">BUY WILD</button>
  <div id="autoBadge"></div>
  <div id="note">Play credits · No cash value · Test limits apply</div>
- <div id="rsBanner"><div id="rsTitle">FREE RESPIN</div></div>
- <div id="seqBox"></div>
  <div id="banner"><div id="bTitle">BIG WIN</div><div id="bAmt">€0.00</div></div>
  <div id="toast"></div>
  <div class="modal" id="buyM"><div class="mb" id="buyBox"></div></div>
@@ -183,28 +181,21 @@ body{background-size:cover;background-position:center}
 const SYM={CHERRY:0,LEMON:1,ORANGE:2,PLUM:3,PEAR:4,APPLE:5,MELON:6,SEVEN:7,BANANA:8,WILD:9};
 const SYM_NAMES=['cherry','lemon','orange','plum','pear','apple','watermelon','seven','banana','chilli'];
 const PAYLINES=[[1,1,1,1,1],[0,0,0,0,0],[2,2,2,2,2],[0,1,2,1,0],[2,1,0,1,2]];
-const PAYTABLE={0:[1,4,12,30],1:[0,3,10,30],2:[0,4,15,40],3:[0,5,20,60],4:[0,6,25,80],5:[0,8,30,100],6:[0,10,40,150],7:[0,20,80,400]}; // index: [2,3,4,5 of a kind]
+let PAYTABLE={0:[0,10,30,100],1:[0,10,30,100],2:[0,10,30,100],3:[0,10,30,100],4:[0,20,50,200],5:[0,40,100,500],6:[0,40,100,500],7:[10,50,200,3000]}; // index: [2,3,4,5 of a kind]
 const SCATTER_PAY={3:2,4:10,5:50};
 const MAX_WIN_X=5000;
 const BETS=[0.2,0.5,1,2,5,10];
-/* BUY WILD prices as multiples of the total bet (sequence = bought spin + free respin(s)); calibrated by 3,000,000-sequence simulation per option (avg total win 27.858x / 64.291x, RTP ~94.4% / ~95.3%) */
-const BUY_X={2:29.5,3:67.5};
-const WEIGHTS=[
- [50,40,40,36,36,36,32,27,12,0],[50,40,40,36,36,36,32,27,12,19],[50,40,40,36,36,36,32,27,12,19],[50,40,40,36,36,36,32,27,12,19],[50,40,40,36,36,36,32,27,12,0]
-];
-const WTOT=WEIGHTS.map(w=>w.reduce((a,b)=>a+b,0));
+/* Exact rational RTP calibration, one profile selected per paid sequence. */
+let BUY_X={"2": 50, "3": 100};
+const RTP_PROFILES={"0": [[51, 0], [52, 0], "14656829356385330176581623129261893737174121684034761121162753", "397472673157798848833881004490535451535697879407868378209805460"], "2": [[53, 20], [54, 20], "2060872493031142393015979675465889792", "6338674705584880092571788509280342917"], "3": [[27, 20], [28, 20], "2319994197066639176406250", "13434792000165065515509943"]};
+let WEIGHTS,WTOT;
+function randomBigBelow(n){const bits=n.toString(2).length,words=Math.ceil(bits/32),mask=(1n<<BigInt(bits))-1n;let x;do{x=0n;for(let i=0;i<words;i++)x=(x<<32n)|BigInt(nextU32());x&=mask;}while(x>=n);return x;}
+function selectProfile(mode){const [lo,hi,num,den]=RTP_PROFILES[mode];const [seven,wild]=randomBigBelow(BigInt(den))<BigInt(num)?hi:lo;WEIGHTS=Array.from({length:5},(_,i)=>[50,40,40,36,36,36,32,seven,12,i===0||i===4?0:wild]);WTOT=WEIGHTS.map(w=>w.reduce((a,b)=>a+b,0));}
 function drawSymbol(reel,rnd){let r=rnd(WTOT[reel]);const w=WEIGHTS[reel];for(let i=0;i<w.length;i++){r-=w[i];if(r<0)return i;}return 0;}
 /* grid[reel][row]; a reel containing any WILD becomes fully WILD */
 function spinGrid(rnd,forced){const g=[],raw=[];for(let r=0;r<5;r++){const col=[drawSymbol(r,rnd),drawSymbol(r,rnd),drawSymbol(r,rnd)];if(forced&&forced.includes(r))col[rnd(3)]=SYM.WILD;raw.push(col.slice());if(col.includes(SYM.WILD))col[0]=col[1]=col[2]=SYM.WILD;g.push(col);}g.raw=raw;return g;}
 /* BUY WILD: reel indexes (0-based) forced to expanded WILD. 3 = reels 2,3,4; 2 = two random of reels 2,3,4 */
 function buyForced(n,rnd){if(n===3)return [1,2,3];const skip=1+rnd(3);return [1,2,3].filter(c=>c!==skip);}
-/* FREE RESPIN (bought WILD only): locked WILD reels stay, the other reels respin with the normal weights */
-function wildCols(g){const w=[];for(let c=1;c<=3;c++)if(g[c][0]===SYM.WILD)w.push(c);return w;}
-function respinGrid(rnd,locked){const g=[],raw=[];for(let r=0;r<5;r++){if(locked.includes(r)){g.push([9,9,9]);raw.push([9,9,9]);continue;}const col=[drawSymbol(r,rnd),drawSymbol(r,rnd),drawSymbol(r,rnd)];raw.push(col.slice());if(col.includes(SYM.WILD))col[0]=col[1]=col[2]=SYM.WILD;g.push(col);}g.raw=raw;return g;}
-/* whole bought sequence: initial spin + free respins (1, +1 for every respin that lands a new WILD reel); stage wins summed, 5000x cap on the total */
-function buySequence(n,rnd,bet){const g0=spinGrid(rnd,buyForced(n,rnd));let locked=wildCols(g0);const stages=[{grid:g0,res:evaluate(g0,bet),newWilds:locked.slice(),locked:[]}];let left=1;
- while(left>0){left--;const g=respinGrid(rnd,locked),res=evaluate(g,bet),nw=wildCols(g).filter(c=>!locked.includes(c));stages.push({grid:g,res,newWilds:nw,locked:locked.slice()});locked=locked.concat(nw);if(nw.length)left++;}
- let sum=0;for(const s of stages)sum+=s.res.total;const cap=bet*MAX_WIN_X;const capped=sum>cap+1e-9;return {stages,total:Math.round(Math.min(sum,cap)*100)/100,capped,respins:stages.length-1};}
 function evalLine(syms){ // returns {sym,count,mult}
  let first=syms[0];if(first===SYM.BANANA||first===SYM.WILD)return null; // reel 1 never wild
  let n=1;for(let i=1;i<5;i++){if(syms[i]===first||syms[i]===SYM.WILD)n++;else break;}
@@ -237,8 +228,8 @@ const BG={noBal:'Недостатъчен баланс за този залог.
 const Balance=(()=>{let mem=0,id=null,soft=null,hard=null;const base='https://xjcvntplrbjsaozkduqd.supabase.co/rest/v1/players',key='sb_publishable_EmZ_3ANedid8beyhVypb9Q_cGj5RMnq';
 async function api(q,opt={}){const r=await fetch(base+q,{...opt,cache:'no-store',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',...(opt.headers||{})}});if(!r.ok)throw Error('Supabase '+r.status);return r.json();}
 async function load(){const p=JSON.parse(localStorage.getItem('player')||'null');if(!p||!p.id)throw Error('Влез първо през лобито');id=p.id;const rows=await api('?select=id,balance,soft_limit,hard_limit&id=eq.'+encodeURIComponent(id));if(rows.length!==1||rows[0].balance===null||!Number.isFinite(Number(rows[0].balance)))throw Error('Балансът не е достъпен');mem=Math.round(Number(rows[0].balance)*100);soft=rows[0].soft_limit==null?null:Number(rows[0].soft_limit);hard=rows[0].hard_limit==null?null:Number(rows[0].hard_limit);}
-async function applyDelta(d){const old=mem,next=old+Math.round(d*100);if(next<0)throw Error('Недостатъчен баланс');if(next===old)return;const rows=await api('?id=eq.'+encodeURIComponent(id)+'&balance=eq.'+encodeURIComponent(old/100),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({balance:next/100})});if(rows.length!==1)throw Error('Балансът е променен. Презареди.');mem=next;const p=JSON.parse(localStorage.getItem('player')||'null');if(p&&String(p.id)===String(id))localStorage.setItem('player',JSON.stringify({...p,balance:mem/100}));}
-return {getBalance:()=>mem/100,applyDelta,load,limits:()=>({soft,hard})};})();
+async function serverSpin(bet,mode){const r=await fetch(base.replace(/players$/,'rpc/stefhot5_chilli_play'),{method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({p_player_id:id,p_bet:bet,p_mode:mode})});const data=await r.json();if(!r.ok)throw Error(data.message||'Supabase '+r.status);if(!data||!Array.isArray(data.grid)||!Number.isFinite(Number(data.balance)))throw Error('Невалиден отговор');mem=Math.round(Number(data.balance)*100);const p=JSON.parse(localStorage.getItem('player')||'null');if(p&&String(p.id)===String(id))localStorage.setItem('player',JSON.stringify({...p,balance:mem/100}));return data;}
+return {getBalance:()=>mem/100,serverSpin,load,limits:()=>({soft,hard})};})();
 const Pref={get(k,d){try{const v=localStorage.getItem('stefhot5_'+k);return v===null?d:v;}catch(e){return d;}},set(k,v){try{localStorage.setItem('stefhot5_'+k,String(v));}catch(e){}}};
 /* ---------- RNG ---------- */
 const rbuf=new Uint32Array(256);let ri=256;
@@ -428,23 +419,37 @@ const panelOpen=()=>$('menu').style.display==='block'||$('info').style.display==
 const buyPrice=n=>Math.round(BUY_X[n]*BETS[betIdx]*100)/100;
 const xs_=n=>String(BUY_X[n])+'x';
 let buyPick=0;
-function updBuy(){$('btnBuy').disabled=busy||auto>0;}
-function buyMenu(){buyPick=0;const bx=$('buyBox');bx.innerHTML='<h2>BUY WILD</h2><p>One paid spin with guaranteed expanded WILD reels plus a FREE RESPIN. Current bet: <b>'+fmt(BETS[betIdx])+'</b></p>'+
+
+let bonusEnabled=true;
+async function loadGameConfig(){
+ const r=await fetch('https://xjcvntplrbjsaozkduqd.supabase.co/rest/v1/stefbet_game_config'+'?game_id=eq.STEFHOT-5-CHILLI&select=*',{cache:'no-store',headers:{apikey:'sb_publishable_EmZ_3ANedid8beyhVypb9Q_cGj5RMnq',Authorization:'Bearer '+'sb_publishable_EmZ_3ANedid8beyhVypb9Q_cGj5RMnq'}});
+ if(!r.ok)throw Error('Game config: HTTP '+r.status);
+ const rows=await r.json();if(rows.length!==1)throw Error('Game config missing');const c=rows[0];
+ if(c.enabled!==true)throw Error('Game disabled');
+ if(Number(c.rtp)!==100||Number(c.bonus_spins)!==1)throw Error('Unsupported RTP or spin count: calibration required');
+ const names=['cherry','lemon','orange','plum','pear','apple','melon','seven'];
+ const next={};for(let i=0;i<8;i++){const t=c.paytable?.[names[i]];if(!t)throw Error('Missing paytable symbol');next[i]=[2,3,4,5].map(n=>Number(t[n]??0)*5);if(next[i].some(x=>!Number.isFinite(x)||x<0))throw Error('Invalid paytable');}
+ if(JSON.stringify(next)!==JSON.stringify(PAYTABLE)||Number(c.buy_2_wild)!==BUY_X[2]||Number(c.buy_3_wild)!==BUY_X[3])throw Error('Changed payouts or prices require RTP recalibration');
+ PAYTABLE=next;BUY_X={2:Number(c.buy_2_wild),3:Number(c.buy_3_wild)};bonusEnabled=c.bonus_enabled===true;
+}
+
+function updBuy(){$('btnBuy').disabled=busy||auto>0||!bonusEnabled;}
+function buyMenu(){buyPick=0;const bx=$('buyBox');bx.innerHTML='<h2>BUY WILD</h2><p>One paid spin with guaranteed expanded WILD reels. Current bet: <b>'+fmt(BETS[betIdx])+'</b></p>'+
  [2,3].map(n=>'<button class="btn" data-n="'+n+'">BUY '+n+' WILD<small>'+fmt(buyPrice(n))+'  -  '+xs_(n)+' bet</small></button>').join('')+'<button class="btn stop" id="buyCancel">CANCEL</button>';
  bx.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>buyConfirm(+b.dataset.n));$('buyCancel').onclick=closePanels;}
 function buyConfirm(n){buyPick=n;const bx=$('buyBox');bx.innerHTML='<h2>CONFIRM PURCHASE</h2><p>BUY '+n+' WILD</p><p>Price: <b>'+fmt(buyPrice(n))+'</b> ('+xs_(n)+' bet)</p><p>Balance: '+fmt(Balance.getBalance())+'</p><button class="btn sel" id="buyOk">CONFIRM</button><button class="btn stop" id="buyNo">CANCEL</button>';
  $('buyOk').onclick=()=>{closePanels();buyWild(n);};$('buyNo').onclick=closePanels;}
 function buyWild(n){if(busy||auto>0)return false;if(Balance.getBalance()+1e-9<buyPrice(n)){toast(BG.noBal);return false;}return spin(n);}
-function openBuy(){if(busy||auto>0)return;buyMenu();$('buyM').style.display='flex';}
+function openBuy(){if(busy||auto>0||!bonusEnabled)return;buyMenu();$('buyM').style.display='flex';}
 function buildInfo(){const bet=BETS[betIdx],lb=bet/5;let h='<p class="demo">Virtual credits only. No real payments or withdrawals. Values below are for the current bet of '+fmt(bet)+'.</p><h3>PAYTABLE (LINE WINS)</h3><div class="pt">';
- [7,6,5,4,3,2,1,0].forEach(s=>{const p=PAYTABLE[s];let t='';if(s===0)t+='<tr><td>2 x</td><td>'+fmt(p[0]*lb)+'</td></tr>';[3,4,5].forEach((n,i)=>t+='<tr><td>'+n+' x</td><td>'+fmt(p[i+1]*lb)+'</td></tr>');h+='<div class="pi"><img src="'+ASSETS[SYM_NAMES[s]]+'" alt=""><table>'+t+'</table></div>';});
+ [7,6,5,4,3,2,1,0].forEach(s=>{const p=PAYTABLE[s];let t='';if(p[0]>0)t+='<tr><td>2 x</td><td>'+fmt(p[0]*lb)+'</td></tr>';[3,4,5].forEach((n,i)=>t+='<tr><td>'+n+' x</td><td>'+fmt(p[i+1]*lb)+'</td></tr>');h+='<div class="pi"><img src="'+ASSETS[SYM_NAMES[s]]+'" alt=""><table>'+t+'</table></div>';});
  h+='<div class="pi"><img src="'+ASSETS.banana+'" alt=""><table><tr><td colspan="2" style="color:#ffd35a">SCATTER - pays anywhere</td></tr>'+[3,4,5].map(n=>'<tr><td>'+n+' x</td><td>'+fmt(SCATTER_PAY[n]*bet)+'</td></tr>').join('')+'</table></div>';
  h+='<div class="pi"><img src="'+ASSETS.chilli_icon+'" alt=""><table><tr><td colspan="2" style="color:#ffd35a">WILD</td></tr><tr><td colspan="2" style="font-weight:600;color:#f3dcb6">Reels 2, 3 and 4 only</td></tr></table></div></div>';
  h+='<h3>PAYLINES (5 FIXED)</h3><div class="pl">';const nm=['Middle','Top','Bottom','V','Inverted V'];PAYLINES.forEach((l,i)=>{let c='';for(let r=0;r<3;r++)for(let k=0;k<5;k++)c+='<i class="'+(l[k]===r?'on':'')+'"></i>';h+='<div>'+c+'<small>'+(i+1)+' '+nm[i]+'</small></div>';});
  h+='</div><h3>RULES</h3><p>Wins pay from the left on adjacent reels, 3, 4 or 5 matching symbols on a payline. Cherry also pays for 2. Line wins are multipliers of the line bet (bet / 5) = '+fmt(lb)+'. Only the highest win per line is paid; line wins are added together.</p>'+
  '<p><b>WILD</b> (red chilli) appears only on reels 2, 3 and 4. When a WILD lands anywhere on its reel, the whole reel expands into a full WILD reel. WILD substitutes all symbols except the SCATTER. All three reels can be WILD at once.</p>'+
  '<p><b>SCATTER</b> (bananas) pays anywhere on the reels, not by line: 3 / 4 / 5 bananas pay 2x / 10x / 50x the total bet ('+[3,4,5].map(n=>fmt(SCATTER_PAY[n]*bet)).join(' / ')+'), added to line wins. WILD never substitutes the SCATTER.</p>'+
- '<h3>BUY WILD</h3><p>The BUY WILD button buys a paid spin with guaranteed expanded WILD reels, followed by a <b>FREE RESPIN</b>. <b>BUY 3 WILD</b> ('+BUY_X[3]+'x bet = '+fmt(buyPrice(3))+'): reels 2, 3 and 4 are all expanded WILD; after the spin you get exactly 1 free respin. <b>BUY 2 WILD</b> ('+BUY_X[2]+'x bet = '+fmt(buyPrice(2))+'): two randomly chosen reels among 2, 3 and 4 are expanded WILD and you get 1 free respin; if the remaining reel lands a WILD in a respin it expands too and awards 1 more free respin (max 2 respins). During each free respin the expanded WILD reels stay locked and the other reels spin again at no extra charge. Line wins and scatter are evaluated after the spin and after every respin; each stage win is displayed separately; the balance is settled once for the whole sequence. The price is deducted once after you confirm and covers the whole sequence, so the normal bet is not charged on top. Free respins exist only for bought spins; natural WILDs in normal spins work as before with no respin. Spin, BUY WILD and autoplay are disabled during the sequence.</p><p><b>BIG WIN</b> from 10x total bet, <b>MEGA WIN</b> from 25x, <b>SUPER WIN</b> from 50x.</p><p><b>MAX WIN:</b> '+MAX_WIN_X+'x total bet = '+fmt(MAX_WIN_X*bet)+' per spin.</p>';
+ '<h3>BUY WILD</h3><p>One paid spin only. BUY 2 WILD guarantees two expanded WILD reels; BUY 3 WILD guarantees all three middle reels. The purchase price is charged once. No additional spins.</p><p><b>BIG WIN</b> from 10x total bet, <b>MEGA WIN</b> from 25x, <b>SUPER WIN</b> from 50x.</p><p><b>MAX WIN:</b> '+MAX_WIN_X+'x total bet = '+fmt(MAX_WIN_X*bet)+' per spin.</p>';
  $('infoBody').innerHTML=h;}
 /* ---------- game flow ---------- */
 function countUp(to,ms,fn){return new Promise(res=>{const t0=performance.now();let lt=0;(function f(now){if(S.skip){fn(to);res();return;}const k=Math.min(1,(now-t0)/ms);fn(to*(1-Math.pow(1-k,2)));if(now-lt>75&&k<1){Snd.tick();lt=now;}if(k<1)requestAnimationFrame(f);else res();})(t0);});}
@@ -460,36 +465,17 @@ async function expandWilds(cols,grid){$('glow').classList.remove('on');void $('g
 async function spin(buyN){if(busy)return false;const bet=BETS[betIdx],cost=buyN?buyPrice(buyN):bet;
  
  busy=true;phase='spin';S.skip=false;clearHL();$('banner').style.display='none';setBet();
- let sq,grid,res;try{await Balance.load();const {soft,hard}=Balance.limits();if(hard!==null&&Number.isFinite(hard)&&Balance.getBalance()>=hard)throw Error('Достигнат тестов праг. Печалбите са запазени.');if(soft!==null&&Number.isFinite(soft)&&Balance.getBalance()>=soft)toast('Достигнат предупредителен тестов праг.');if(Balance.getBalance()<cost)throw Error('Недостатъчен баланс');if(buyN)sq=buySequence(buyN,rnd,bet);else{grid=spinGrid(rnd);res=evaluate(grid,bet);}await Balance.applyDelta((buyN?sq.total:res.total)-cost);}catch(e){busy=false;phase='idle';setBet();setBal();toast(e.message);return false;}setLast(0);$('vBal').textContent=fmt(Balance.getBalance()-(buyN?sq.total:res.total));$('btnSpin').classList.add('busy');
- if(buyN)return runBuy(buyN,bet,sq);
+ let grid,res;try{await loadGameConfig();if(buyN&&!bonusEnabled)throw Error("Bonus disabled");await Balance.load();const {soft,hard}=Balance.limits();if(hard!==null&&Number.isFinite(hard)&&Balance.getBalance()>=hard)throw Error('Достигнат тестов праг. Печалбите са запазени.');if(soft!==null&&Number.isFinite(soft)&&Balance.getBalance()>=soft)toast('Достигнат предупредителен тестов праг.');if(Balance.getBalance()<cost)throw Error('Недостатъчен баланс');res=await Balance.serverSpin(bet,buyN||0);grid=res.grid;grid.raw=res.raw;}catch(e){busy=false;phase='idle';setBet();setBal();toast(e.message);return false;}setLast(0);$('vBal').textContent=fmt(Balance.getBalance()-res.total);$('btnSpin').classList.add('busy');
+
  Snd.spinLoop(true);startSpin(grid);
  await Promise.all(reels.map(r=>new Promise(ok=>{r.onStop=()=>{Snd.reelStop(r.c);ok();};})));
  Snd.spinLoop(false);phase='present';$('btnSpin').classList.remove('busy');
  try{if(res.wilds.length)await expandWilds(res.wilds,grid);
   if(res.total>0)await present(res,bet);}finally{setBal();busy=false;phase='idle';S.skip=false;setBet();}
  window.__last={grid,res};return true;}
-/* bought WILD sequence: initial spin + free respin(s) with locked WILD reels; one total win presentation */
-let seqOn=false;
-function seqShow(left,tot){const b=$('seqBox');b.style.display='block';b.innerHTML='FREE RESPINS LEFT: '+left+'<small>TOTAL '+fmt(tot)+'</small>';}
-async function runBuy(n,bet,sq){const cap=bet*MAX_WIN_X;let cum=0,left=1,locked=[];seqOn=true;$('btnSpin').disabled=true;let finalRes=null;const base=Balance.getBalance()-sq.total;const showStageBalance=()=>{$('vBal').textContent=fmt(base+cum);};showStageBalance();
- try{for(let i=0;i<sq.stages.length;i++){const st=sq.stages[i];S.skip=false;clearHL();
-   if(i>0){seqShow(left,cum);Snd.scatter();$('rsBanner').style.display='flex';await sleep(turbo?550:1500);$('rsBanner').style.display='none';}
-   Snd.spinLoop(true);startSpin(st.grid,locked);
-   await Promise.all(reels.filter(r=>!locked.includes(r.c)).map(r=>new Promise(ok=>{r.onStop=()=>{Snd.reelStop(r.c);ok();};})));
-   Snd.spinLoop(false);phase='present';$('btnSpin').classList.remove('busy');
-   if(st.newWilds.length)await expandWilds(st.newWilds,st.grid);
-   locked=locked.concat(st.newWilds);if(i>0){left--;if(st.newWilds.length)left++;}
-   const stageWin=Math.round(Math.min(Math.max(0,cap-cum),st.res.total)*100)/100;
-    cum=Math.round((cum+stageWin)*100)/100;seqShow(left,cum);
-    const stageRes={...st.res,total:stageWin};setLast(0);
-    if(stageWin>0){await present(stageRes,bet,false);showStageBalance();await sleep(turbo?350:850);}
-    finalRes={...stageRes,total:cum,capped:sq.capped};S.skip=false;}
-   setLast(cum);setBal();
-  }finally{seqOn=false;$('btnSpin').disabled=false;$('seqBox').style.display='none';$('rsBanner').style.display='none';busy=false;phase='idle';S.skip=false;setBet();}
- window.__last={grid:sq.stages[sq.stages.length-1].grid,res:finalRes,seq:sq};return true;}
 async function runAuto(n){if(auto>0)return;ensureAudio();auto=n;updAuto();while(auto>0){const ok=await spin();if(!ok){auto=0;break;}if(auto<=0)break;auto--;updAuto();if(auto<=0)break;await sleep(turbo?250:((window.__last&&window.__last.res.total>0)?1500:450));}auto=0;updAuto();}
 function stopAuto(){auto=0;updAuto();skipNow();}
-function press(){ensureAudio();if(seqOn)return;if(auto>0){stopAuto();return;}if(busy){if(phase==='spin')quickStop();else skipNow();return;}spin();}
+function press(){ensureAudio();if(auto>0){stopAuto();return;}if(busy){if(phase==='spin')quickStop();else skipNow();return;}spin();}
 function ensureAudio(){if(started&&Snd.ready())Snd.resume();}
 function wire(){$('btnSpin').onclick=press;$('btnBuy').onclick=openBuy;$('autoBadge').onclick=stopAuto;
  $('betMinus').onclick=()=>{if(!busy&&betIdx>0){betIdx--;setBet();}};$('betPlus').onclick=()=>{if(!busy&&betIdx<BETS.length-1){betIdx++;setBet();}};
@@ -508,6 +494,7 @@ async function boot(){const total=IMGNAMES.length+3;let done=0;const prog=(msg)=
   prog('Изображения: '+n);await sleep(15);}
  curStep='Създаване на аудио (Web Audio)';let audioOk=true;try{Snd.build();}catch(e){audioOk=false;showErr(BG.audio+' ('+e.message+')');}prog('Аудио');await sleep(15);
  curStep='Подготовка на барабаните';initReels();K=1;resize();
+ await loadGameConfig();
  await Balance.load();
  try{const bg=IMG.bg;if(bg instanceof HTMLImageElement)document.body.style.backgroundImage='url('+ASSETS.bg+')';else document.body.style.background='#300';}catch(e){}
  buildMenu();wire();setBal();setBet();setLast(0);prog('Барабани');await sleep(15);
